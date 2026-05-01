@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Local Explorer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --green:  #639922; --green-bg:  #EAF3DE; --green-dark:  #27500A;
+    --blue:   #378ADD; --blue-bg:   #E6F1FB; --blue-dark:   #0C447C;
+    --amber:  #EF9F27; --amber-bg:  #FAEEDA; --amber-dark:  #633806;
+    --gray:   #888780; --gray-bg:   #F1EFE8; --gray-dark:   #444441;
+    --purple: #534AB7;
+    --bg:     #ffffff;
+    --bg2:    #f7f7f5;
+    --bg3:    #f0efe9;
+    --text:   #111111;
+    --text2:  #666666;
+    --text3:  #aaaaaa;
+    --border: rgba(0,0,0,0.10);
+    --border2:rgba(0,0,0,0.18);
+    --radius: 8px;
+    --radius-lg: 12px;
+    --sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --green:  #97C459; --green-bg:  #1a2e0a; --green-dark:  #C0DD97;
+      --blue:   #85B7EB; --blue-bg:   #0a1e36; --blue-dark:   #B5D4F4;
+      --amber:  #FAC775; --amber-bg:  #2a1c06; --amber-dark:  #FAC775;
+      --gray:   #B4B2A9; --gray-bg:   #232220; --gray-dark:   #D3D1C7;
+      --purple: #AFA9EC;
+      --bg:     #1a1a18;
+      --bg2:    #242422;
+      --bg3:    #2e2e2b;
+      --text:   #f0efe9;
+      --text2:  #999890;
+      --text3:  #5c5b55;
+      --border: rgba(255,255,255,0.10);
+      --border2:rgba(255,255,255,0.18);
+    }
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; font-family: var(--sans); background: var(--bg); color: var(--text); }
+
+  /* ── LAYOUT ── */
+  #app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* ── TOPBAR ── */
+  #topbar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 14px; height: 48px; flex-shrink: 0;
+    border-bottom: 0.5px solid var(--border);
+    background: var(--bg);
+  }
+  #topbar-logo {
+    width: 28px; height: 28px; border-radius: 7px;
+    background: var(--purple); display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  #topbar-logo svg { width: 16px; height: 16px; fill: #fff; }
+  #topbar-title { font-size: 14px; font-weight: 600; letter-spacing: 0.01em; flex: 1; }
+  #topbar-title span { font-weight: 400; color: var(--text2); }
+
+  .tb-btn {
+    font-size: 12px; padding: 5px 13px; border-radius: 20px;
+    border: 0.5px solid var(--border2); background: transparent;
+    color: var(--text); cursor: pointer; white-space: nowrap;
+    transition: background 0.12s;
+  }
+  .tb-btn:hover { background: var(--bg2); }
+  .tb-btn.primary { background: var(--purple); color: #fff; border-color: transparent; }
+  .tb-btn.primary:hover { opacity: 0.88; }
+  .tb-btn:disabled { opacity: 0.45; cursor: default; }
+
+  /* ── RADIUS BAR ── */
+  #radius-bar {
+    display: flex; align-items: center; gap: 10px; padding: 7px 14px;
+    border-bottom: 0.5px solid var(--border); flex-shrink: 0;
+    background: var(--bg2);
+  }
+  #radius-bar label { font-size: 11px; color: var(--text2); flex-shrink: 0; }
+  #radius-bar input[type=range] {
+    flex: 1; -webkit-appearance: none; appearance: none;
+    height: 3px; border-radius: 2px; background: var(--border2); outline: none;
+  }
+  #radius-bar input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--purple); cursor: pointer; border: 2px solid var(--bg);
+    box-shadow: 0 0 0 1px var(--purple);
+  }
+  #radius-val { font-size: 12px; font-weight: 600; color: var(--text); min-width: 54px; text-align: right; }
+
+  /* ── LEGEND ── */
+  #legend {
+    display: flex; align-items: center; gap: 14px; padding: 5px 14px;
+    border-bottom: 0.5px solid var(--border); flex-shrink: 0;
+    background: var(--bg);
+  }
+  .leg { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text2); }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── BODY ── */
+  #body { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── MAP ── */
+  #map-wrap { flex: 1; position: relative; overflow: hidden; }
+  #map { width: 100%; height: 100%; }
+  #map-status {
+    position: absolute; bottom: 14px; left: 14px; z-index: 900;
+    font-size: 11px; padding: 4px 10px;
+    background: var(--bg); border: 0.5px solid var(--border2);
+    border-radius: 12px; color: var(--text2); pointer-events: none;
+  }
+
+  /* ── SIDEBAR ── */
+  #sidebar {
+    width: 272px; flex-shrink: 0; display: flex; flex-direction: column;
+    border-left: 0.5px solid var(--border); background: var(--bg);
+    overflow: hidden;
+  }
+  #sidebar-head {
+    padding: 9px 12px 7px; border-bottom: 0.5px solid var(--border);
+    display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+  }
+  #sidebar-head-title { font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text3); flex: 1; }
+  #poi-count { font-size: 11px; color: var(--text3); }
+
+  #poi-list { flex: 1; overflow-y: auto; padding: 4px 8px 16px; scroll-behavior: smooth; }
+  #poi-list::-webkit-scrollbar { width: 4px; }
+  #poi-list::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* ── DIST GROUP ── */
+  .dist-group { margin-bottom: 2px; }
+  .dist-header {
+    display: flex; align-items: center; gap: 6px;
+    padding: 9px 4px 4px; font-size: 10px; font-weight: 600;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3);
+  }
+  .dist-header::after { content: ''; flex: 1; height: 0.5px; background: var(--border); }
+  .dist-badge {
+    font-size: 10px; padding: 1px 5px; border-radius: 8px;
+    background: var(--bg3); color: var(--text3);
+    font-weight: 500; letter-spacing: 0; text-transform: none;
+  }
+
+  /* ── POI BUTTON ── */
+  .poi-btn {
+    display: flex; align-items: stretch; gap: 8px; width: 100%;
+    text-align: left; padding: 7px 8px; margin-bottom: 2px;
+    border-radius: var(--radius); border: 0.5px solid transparent;
+    background: transparent; cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .poi-btn:hover { background: var(--bg2); border-color: var(--border); }
+  .poi-btn.active { background: var(--bg2); border-color: var(--border2); }
+
+  .poi-bar { width: 3px; border-radius: 2px; flex-shrink: 0; align-self: stretch; min-height: 28px; }
+
+  .poi-info { flex: 1; min-width: 0; }
+  .poi-name { font-size: 12px; font-weight: 500; color: var(--text); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
+  .poi-meta { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+  .poi-pip { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+  .poi-cat { font-size: 10px; color: var(--text3); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .poi-dist { font-size: 10px; color: var(--text3); flex-shrink: 0; }
+
+  /* ── EMPTY ── */
+  .empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 40px 20px; color: var(--text3); text-align: center;
+  }
+  .empty svg { opacity: 0.4; }
+  .empty p { font-size: 12px; line-height: 1.7; }
+
+  /* ── DETAIL PANEL ── */
+  #detail {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    background: var(--bg); border-top: 0.5px solid var(--border2);
+    max-height: 60%; overflow-y: auto; z-index: 1001;
+    transform: translateY(102%); transition: transform 0.24s cubic-bezier(.4,0,.2,1);
+    padding: 0;
+  }
+  #detail.open { transform: translateY(0); }
+
+  #detail-top {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 14px 16px 10px; border-bottom: 0.5px solid var(--border);
+    position: sticky; top: 0; background: var(--bg); z-index: 2;
+  }
+  #detail-rank-bar { width: 4px; border-radius: 2px; flex-shrink: 0; align-self: stretch; min-height: 40px; }
+  #detail-meta { flex: 1; }
+  #detail-title { font-size: 15px; font-weight: 600; line-height: 1.3; margin-bottom: 5px; }
+  #detail-badges { display: flex; gap: 5px; flex-wrap: wrap; }
+  .dbadge { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+  #detail-close {
+    width: 26px; height: 26px; border-radius: 50%; border: 0.5px solid var(--border2);
+    background: transparent; cursor: pointer; color: var(--text2);
+    font-size: 14px; display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; transition: background 0.12s;
+  }
+  #detail-close:hover { background: var(--bg2); }
+
+  #detail-body { padding: 14px 16px 24px; font-size: 13px; line-height: 1.8; color: var(--text); }
+  #detail-body p { margin-bottom: 12px; }
+  #detail-body p:last-child { margin-bottom: 0; }
+  #detail-loading { display: flex; align-items: center; gap: 8px; color: var(--text2); font-size: 13px; }
+
+  #detail-wiki {
+    display: none; margin-top: 12px; font-size: 12px;
+    color: var(--blue); text-decoration: none; font-weight: 500;
+  }
+  #detail-wiki:hover { text-decoration: underline; }
+
+  /* ── SPINNER ── */
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border2); border-top-color: var(--purple); border-radius: 50%; animation: rot .7s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  /* ── LEAFLET OVERRIDES ── */
+  .leaflet-control-attribution { font-size: 9px !important; }
+  .leaflet-popup-content-wrapper { border-radius: var(--radius-lg) !important; font-family: var(--sans) !important; font-size: 12px !important; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- TOPBAR -->
+  <div id="topbar">
+    <div id="topbar-logo">
+      <svg viewBox="0 0 24 24"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5S10.62 6.5 12 6.5 14.5 7.62 14.5 9 13.38 11.5 12 11.5z"/></svg>
+    </div>
+    <div id="topbar-title">Local Explorer <span>— OSM powered</span></div>
+    <button class="tb-btn" id="search-btn" onclick="doSearch()" disabled>Search here</button>
+    <button class="tb-btn primary" id="locate-btn" onclick="locateMe()">Locate me</button>
+  </div>
+
+  <!-- RADIUS -->
+  <div id="radius-bar">
+    <label for="rslider">Search radius</label>
+    <input type="range" id="rslider" min="100" max="5000" step="50" value="1000" oninput="onRadius(this.value)"/>
+    <div id="radius-val">1 km</div>
+  </div>
+
+  <!-- LEGEND -->
+  <div id="legend">
+    <div class="leg"><div class="leg-dot" style="background:var(--green)"></div>Must-see</div>
+    <div class="leg"><div class="leg-dot" style="background:var(--blue)"></div>Notable</div>
+    <div class="leg"><div class="leg-dot" style="background:var(--amber)"></div>Interesting</div>
+    <div class="leg"><div class="leg-dot" style="background:var(--gray)"></div>Minor</div>
+    <div style="margin-left:auto;font-size:10px;color:var(--text3)">click map · drag · tap POI</div>
+  </div>
+
+  <!-- BODY -->
+  <div id="body">
+
+    <!-- MAP -->
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="map-status">Tap the map or click "Locate me" to start</div>
+
+      <!-- DETAIL PANEL -->
+      <div id="detail">
+        <div id="detail-top">
+          <div id="detail-rank-bar"></div>
+          <div id="detail-meta">
+            <div id="detail-title">—</div>
+            <div id="detail-badges"></div>
+          </div>
+          <button id="detail-close" onclick="closeDetail()">✕</button>
+        </div>
+        <div id="detail-body">
+          <div id="detail-loading"><span class="spin"></span> Loading…</div>
+          <a id="detail-wiki" href="#" target="_blank" rel="noopener">Read full article on Wikipedia →</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <div id="sidebar">
+      <div id="sidebar-head">
+        <div id="sidebar-head-title">Nearby places</div>
+        <div id="poi-count"></div>
+      </div>
+      <div id="poi-list">
+        <div class="empty">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5S10.62 6.5 12 6.5 14.5 7.62 14.5 9 13.38 11.5 12 11.5z"/></svg>
+          <p>Tap "Locate me" or click anywhere on the map to discover places around you.</p>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /body -->
+</div><!-- /app -->
+
+<script>
+/* ─── CONFIG ─── */
+const BANDS = [
+  { key:'near',   label:'0 – 100 m',   min:0,   max:100  },
+  { key:'close',  label:'100 – 350 m', min:100, max:350  },
+  { key:'mid',    label:'350 – 500 m', min:350, max:500  },
+  { key:'far',    label:'500 m +',     min:500, max:Infinity },
+];
+
+const IMPORTANCE_MAP = {
+  museum:5, castle:5, cathedral:5, archaeological_site:5, world_heritage:5,
+  monument:4, memorial:4, ruins:4, fort:4, attraction:4, viewpoint:4, palace:4,
+  church:3, place_of_worship:3, artwork:3, gallery:3, theatre:3, monastery:3,
+  park:2, garden:2, library:2, cinema:2, nature_reserve:2, zoo:2, theme_park:2,
+  stadium:2, aquarium:2,
+  leisure:1, amenity:1,
+};
+
+const RANKS = {
+  5: { label:'Must-see',   bar:'var(--green)',  pip:'var(--green)',  bg:'var(--green-bg)',  text:'var(--green-dark)',  map:'#639922', r:9  },
+  4: { label:'Notable',    bar:'var(--blue)',   pip:'var(--blue)',   bg:'var(--blue-bg)',   text:'var(--blue-dark)',   map:'#378ADD', r:8  },
+  3: { label:'Interesting',bar:'var(--amber)',  pip:'var(--amber)',  bg:'var(--amber-bg)',  text:'var(--amber-dark)',  map:'#EF9F27', r:7  },
+  2: { label:'Minor',      bar:'var(--gray)',   pip:'var(--gray)',   bg:'var(--gray-bg)',   text:'var(--gray-dark)',   map:'#888780', r:6  },
+  1: { label:'Minor',      bar:'var(--gray)',   pip:'var(--gray)',   bg:'var(--gray-bg)',   text:'var(--gray-dark)',   map:'#B4B2A9', r:5  },
+};
+
+/* ─── STATE ─── */
+let radiusM = 1000;
+let center  = null;
+let userMark= null;
+let radiusCircle = null;
+let poiMarkers = [];
+let searchTO = null;
+let activePoi = null;
+
+/* ─── MAP INIT ─── */
+const map = L.map('map', { zoomControl:true, preferCanvas:true }).setView([20, 0], 3);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+}).addTo(map);
+
+map.on('click', e => { setCenter(e.latlng); });
+map.on('moveend', () => { if (center) document.getElementById('search-btn').disabled = false; });
+
+/* ─── RADIUS ─── */
+function onRadius(v) {
+  radiusM = parseInt(v);
+  const disp = radiusM >= 1000 ? (radiusM/1000).toFixed(1)+' km' : radiusM+' m';
+  document.getElementById('radius-val').textContent = disp;
+  if (center) { drawCircle(center); scheduleSearch(); }
+}
+
+/* ─── LOCATE ─── */
+function locateMe() {
+  const btn = document.getElementById('locate-btn');
+  btn.textContent = 'Locating…'; btn.disabled = true;
+  navigator.geolocation.getCurrentPosition(pos => {
+    btn.textContent = 'Locate me'; btn.disabled = false;
+    const ll = L.latLng(pos.coords.latitude, pos.coords.longitude);
+    map.setView(ll, 16);
+    setCenter(ll);
+  }, err => {
+    btn.textContent = 'Locate me'; btn.disabled = false;
+    setStatus('Location denied — tap the map to explore');
+  }, { enableHighAccuracy: true, timeout: 10000 });
+}
+
+/* ─── SET CENTER ─── */
+function setCenter(ll) {
+  center = ll;
+  if (userMark) map.removeLayer(userMark);
+  userMark = L.circleMarker(ll, {
+    radius:8, color:'#fff', weight:2.5,
+    fillColor:'#534AB7', fillOpacity:1, zIndexOffset:1000,
+  }).addTo(map).bindTooltip('You are here');
+  drawCircle(ll);
+  doSearch();
+}
+
+function drawCircle(ll) {
+  if (radiusCircle) map.removeLayer(radiusCircle);
+  radiusCircle = L.circle(ll, {
+    radius: radiusM, color:'#534AB7', weight:1,
+    fillColor:'#534AB7', fillOpacity:0.06,
+  }).addTo(map);
+}
+
+/* ─── SEARCH TRIGGER ─── */
+function doSearch() {
+  if (!center) { setStatus('Tap the map first'); return; }
+  clearTimeout(searchTO);
+  fetchPOIs(center);
+}
+function scheduleSearch() {
+  clearTimeout(searchTO);
+  searchTO = setTimeout(() => doSearch(), 700);
+}
+
+/* ─── STATUS ─── */
+function setStatus(msg) { document.getElementById('map-status').innerHTML = msg; }
+
+/* ─── DISTANCE ─── */
+function distM(a, b) {
+  const R = 6371000;
+  const dLat = (b.lat - a.lat) * Math.PI / 180;
+  const dLon = (b.lng - a.lng) * Math.PI / 180;
+  const s = Math.sin(dLat/2)**2 + Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.asin(Math.sqrt(s));
+}
+function fmtDist(m) { return m < 1000 ? Math.round(m)+' m' : (m/1000).toFixed(1)+' km'; }
+
+/* ─── TAG HELPERS ─── */
+function getName(tags) {
+  return tags.name || tags['name:en'] || tags['name:fr'] || tags['name:ar'] || null;
+}
+function getCategory(tags) {
+  return (tags.tourism||tags.historic||tags.amenity||tags.leisure||'place').replace(/_/g,' ');
+}
+function getImportance(tags) {
+  const keys = [tags.tourism, tags.historic, tags.amenity, tags.leisure];
+  let best = 1;
+  keys.filter(Boolean).forEach(k => { if (IMPORTANCE_MAP[k] > best) best = IMPORTANCE_MAP[k]; });
+  if (tags.wikidata || tags.wikipedia) best = Math.min(5, best + 1);
+  return best;
+}
+
+/* ─── FETCH POIs ─── */
+async function fetchPOIs(ll) {
+  setStatus('<span class="spin" style="vertical-align:middle;margin-right:4px"></span>Searching Overpass API…');
+  clearMarkers();
+
+  const q = `[out:json][timeout:25];
+(
+  node["tourism"~"museum|attraction|viewpoint|artwork|gallery|zoo|theme_park|aquarium"](around:${radiusM},${ll.lat},${ll.lng});
+  node["historic"~"monument|memorial|castle|ruins|church|archaeological_site|building|fort|cathedral|palace|monastery|wayside_shrine"](around:${radiusM},${ll.lat},${ll.lng});
+  node["amenity"~"place_of_worship|library|theatre|cinema"](around:${radiusM},${ll.lat},${ll.lng});
+  node["leisure"~"park|nature_reserve|garden|stadium"](around:${radiusM},${ll.lat},${ll.lng});
+  way["tourism"~"museum|attraction|viewpoint|artwork|gallery|castle"](around:${radiusM},${ll.lat},${ll.lng});
+  way["historic"~"monument|memorial|castle|ruins|church|cathedral|palace|monastery"](around:${radiusM},${ll.lat},${ll.lng});
+  way["amenity"~"place_of_worship|theatre"](around:${radiusM},${ll.lat},${ll.lng});
+);
+out center 80;`;
+
+  try {
+    const res = await fetch('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      body: 'data=' + encodeURIComponent(q),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    renderPOIs(data.elements, ll);
+  } catch (e) {
+    setStatus('⚠ Could not reach Overpass API — check connection');
+    document.getElementById('poi-list').innerHTML = `<div class="empty"><p>Could not fetch data.<br>Check your internet connection.</p></div>`;
+  }
+}
+
+/* ─── CLEAR MARKERS ─── */
+function clearMarkers() {
+  poiMarkers.forEach(m => map.removeLayer(m));
+  poiMarkers = [];
+}
+
+/* ─── RENDER ─── */
+function renderPOIs(elements, ll) {
+  // deduplicate by name
+  const seen = new Set(); const items = [];
+  elements.forEach(el => {
+    const tags = el.tags || {};
+    const name = getName(tags);
+    if (!name || seen.has(name)) return;
+    const lat = el.lat ?? el.center?.lat;
+    const lon = el.lon ?? el.center?.lon;
+    if (!lat || !lon) return;
+    const dist = distM(ll, { lat, lng: lon });
+    if (dist > radiusM) return;
+    seen.add(name);
+    items.push({ el, tags, name, lat, lon, dist, imp: getImportance(tags) });
+  });
+
+  // sort: importance desc, then dist asc
+  items.sort((a,b) => b.imp !== a.imp ? b.imp - a.imp : a.dist - b.dist);
+  const top = items.slice(0, 50);
+
+  // map markers
+  top.forEach(item => {
+    const rk = RANKS[item.imp] || RANKS[1];
+    const m = L.circleMarker([item.lat, item.lon], {
+      radius: rk.r, color:'#fff', weight:1.5,
+      fillColor: rk.map, fillOpacity: 0.9,
+    }).addTo(map).bindTooltip(item.name, { direction:'top', offset:[0,-4] });
+    m.on('click', () => selectItem(item));
+    item._marker = m;
+    poiMarkers.push(m);
+  });
+
+  // group by distance band
+  const grouped = {};
+  BANDS.forEach(b => grouped[b.key] = []);
+  top.forEach(item => {
+    const band = BANDS.find(b => item.dist >= b.min && item.dist < b.max);
+    if (band) grouped[band.key].push(item);
+  });
+
+  // render sidebar
+  const list = document.getElementById('poi-list');
+  document.getElementById('poi-count').textContent = top.length ? top.length + ' found' : '';
+
+  if (!top.length) {
+    list.innerHTML = `<div class="empty"><p>No notable places found in this radius.<br>Try expanding the range or moving the map.</p></div>`;
+    setStatus('No results — try a larger radius');
+    return;
+  }
+
+  list.innerHTML = '';
+  BANDS.forEach(band => {
+    const band_items = grouped[band.key];
+    if (!band_items.length) return;
+
+    const grp = document.createElement('div');
+    grp.className = 'dist-group';
+    grp.innerHTML = `<div class="dist-header">${band.label}<span class="dist-badge">${band_items.length}</span></div>`;
+
+    band_items.forEach(item => {
+      const rk = RANKS[item.imp] || RANKS[1];
+      const btn = document.createElement('button');
+      btn.className = 'poi-btn';
+      btn.dataset.name = item.name;
+      btn.innerHTML = `
+        <div class="poi-bar" style="background:${rk.bar}"></div>
+        <div class="poi-info">
+          <span class="poi-name">${escHtml(item.name)}</span>
+          <div class="poi-meta">
+            <div class="poi-pip" style="background:${rk.pip}"></div>
+            <span class="poi-cat">${escHtml(getCategory(item.tags))}</span>
+            <span class="poi-dist">${fmtDist(item.dist)}</span>
+          </div>
+        </div>`;
+      btn.onclick = () => selectItem(item, btn);
+      item._btn = btn;
+      grp.appendChild(btn);
+    });
+
+    list.appendChild(grp);
+  });
+
+  const radDisp = radiusM >= 1000 ? (radiusM/1000).toFixed(1)+' km' : radiusM+' m';
+  setStatus(`${top.length} places within ${radDisp}`);
+}
+
+/* ─── SELECT ─── */
+function selectItem(item, btn) {
+  document.querySelectorAll('.poi-btn').forEach(b => b.classList.remove('active'));
+  if (btn) { btn.classList.add('active'); btn.scrollIntoView({ block:'nearest', behavior:'smooth' }); }
+  activePoi = item;
+
+  if (item.lat && item.lon) map.panTo([item.lat, item.lon], { animate:true });
+
+  const rk = RANKS[item.imp] || RANKS[1];
+  document.getElementById('detail-rank-bar').style.background = rk.bar;
+  document.getElementById('detail-title').textContent = item.name;
+  document.getElementById('detail-badges').innerHTML =
+    `<span class="dbadge" style="background:${rk.bg};color:${rk.text}">${rk.label}</span>` +
+    `<span class="dbadge" style="background:var(--bg3);color:var(--text2)">${escHtml(getCategory(item.tags))}</span>` +
+    `<span class="dbadge" style="background:var(--bg3);color:var(--text3)">${fmtDist(item.dist)}</span>`;
+
+  const body = document.getElementById('detail-body');
+  body.innerHTML = `<div id="detail-loading"><span class="spin"></span>&nbsp;Loading article…</div><a id="detail-wiki" href="#" target="_blank" rel="noopener">Read full article on Wikipedia →</a>`;
+
+  document.getElementById('detail').classList.add('open');
+  loadWiki(item);
+}
+
+/* ─── WIKIPEDIA ─── */
+async function loadWiki(item) {
+  const body = document.getElementById('detail-body');
+  const wikiTag = item.tags.wikipedia?.replace(/^[a-z]{2}:/, '') || item.name;
+  const lang = item.tags.wikipedia?.match(/^([a-z]{2}):/)?.[1] || 'en';
+
+  try {
+    const sUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(wikiTag)}&format=json&origin=*&srlimit=1`;
+    const sData = await (await fetch(sUrl)).json();
+    const hit = sData.query?.search?.[0];
+    if (!hit) throw new Error('no results');
+
+    const eUrl = `https://${lang}.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&titles=${encodeURIComponent(hit.title)}&format=json&origin=*`;
+    const eData = await (await fetch(eUrl)).json();
+    const pages = eData.query?.pages || {};
+    const page = pages[Object.keys(pages)[0]];
+    if (!page || page.missing !== undefined) throw new Error('page missing');
+
+    let extract = (page.extract || '').replace(/\n{3,}/g, '\n\n').trim();
+    // ~2 minute read: up to 300 words
+    const words = extract.split(/\s+/);
+    if (words.length > 300) extract = words.slice(0, 300).join(' ') + '…';
+
+    const paras = extract.split('\n\n').filter(Boolean);
+    body.innerHTML = paras.map(p => `<p>${escHtml(p)}</p>`).join('') +
+      `<a id="detail-wiki" href="https://${lang}.wikipedia.org/wiki/${encodeURIComponent(hit.title)}" target="_blank" rel="noopener">Read full article on Wikipedia →</a>`;
+
+  } catch (e) {
+    // fallback to OSM tag data
+    const t = item.tags;
+    let html = `<p><strong>${escHtml(item.name)}</strong> is a local point of interest`;
+    if (t.tourism) html += ` classified as a <em>${escHtml(t.tourism.replace(/_/g,' '))}</em>`;
+    if (t.historic) html += `, of historical significance (${escHtml(t.historic.replace(/_/g,' '))})`;
+    html += `.</p>`;
+    if (t.description) html += `<p>${escHtml(t.description)}</p>`;
+    if (t['description:en']) html += `<p>${escHtml(t['description:en'])}</p>`;
+    if (t.opening_hours) html += `<p><strong>Opening hours:</strong> ${escHtml(t.opening_hours)}</p>`;
+    if (t.phone) html += `<p><strong>Phone:</strong> ${escHtml(t.phone)}</p>`;
+    if (t.website) html += `<p><a href="${escHtml(t.website)}" target="_blank" rel="noopener" style="color:var(--blue)">Official website →</a></p>`;
+    html += `<p style="color:var(--text3);font-size:11px;margin-top:8px">No Wikipedia article found for this place — showing OpenStreetMap data.</p>`;
+    body.innerHTML = html;
+  }
+}
+
+/* ─── CLOSE DETAIL ─── */
+function closeDetail() {
+  document.getElementById('detail').classList.remove('open');
+  document.querySelectorAll('.poi-btn').forEach(b => b.classList.remove('active'));
+  activePoi = null;
+}
+
+/* ─── UTIL ─── */
+function escHtml(s) {
+  if (!s) return '';
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
